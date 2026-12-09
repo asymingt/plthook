@@ -170,11 +170,27 @@ static void copy_file(const char *src, const char *dst)
     close(out);
 }
 
-/* dlopen() `n` distinct copies of `libpath`. The files are unlinked right
- * after loading; the mappings remain valid until process exit. */
+/* Temporary directory holding the library copies, removed at exit. */
+static char copies_dir[4096];
+static int copies_count = 0;
+
+static void remove_library_copies(void)
+{
+    char path[4200];
+    int i;
+    for (i = 0; i < copies_count; i++) {
+        snprintf(path, sizeof(path), "%s/libscal_%d.so", copies_dir, i);
+        unlink(path);
+    }
+    if (copies_dir[0] != '\0') {
+        rmdir(copies_dir);
+    }
+}
+
+/* dlopen() `n` distinct copies of `libpath`. The files are kept until process
+ * exit because plthook_osx.c re-reads chained fixups from the image file. */
 static void load_library_copies(const char *libpath, int n)
 {
-    char tmpl[4096];
     char path[4200];
     const char *tmpdir = getenv("TMPDIR");
     int i;
@@ -182,19 +198,19 @@ static void load_library_copies(const char *libpath, int n)
     if (n <= 0) {
         return;
     }
-    snprintf(tmpl, sizeof(tmpl), "%s/plthook-scal-XXXXXX", tmpdir ? tmpdir : "/tmp");
-    if (mkdtemp(tmpl) == NULL) {
-        die("mkdtemp failed for %s", tmpl);
+    snprintf(copies_dir, sizeof(copies_dir), "%s/plthook-scal-XXXXXX", tmpdir ? tmpdir : "/tmp");
+    if (mkdtemp(copies_dir) == NULL) {
+        die("mkdtemp failed for %s", copies_dir);
     }
+    atexit(remove_library_copies);
     for (i = 0; i < n; i++) {
-        snprintf(path, sizeof(path), "%s/libscal_%d.so", tmpl, i);
+        snprintf(path, sizeof(path), "%s/libscal_%d.so", copies_dir, i);
         copy_file(libpath, path);
+        copies_count = i + 1;
         if (dlopen(path, RTLD_NOW | RTLD_LOCAL) == NULL) {
             die("dlopen failed: %s", dlerror());
         }
-        unlink(path);
     }
-    rmdir(tmpl);
 }
 
 /* Add `k` extra VMAs by alternating page protections in one anonymous map. */
@@ -275,6 +291,9 @@ static void filter_openable(object_list_t *list, size_t *skipped)
             plthook_close(ph);
             list->objs[j++] = list->objs[i];
         } else {
+            if (*skipped < 5) {
+                fprintf(stderr, "skip: %s: %s\n", list->objs[i].name, plthook_error());
+            }
             free(list->objs[i].name);
             (*skipped)++;
         }
