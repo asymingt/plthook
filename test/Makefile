@@ -134,6 +134,15 @@ relro_pie_tests:
 	  echo "skip: -fno-plt isn't supported"; \
 	fi
 
+# arm64e (pointer authentication) on Apple Silicon. The images use the
+# DYLD_CHAINED_PTR_ARM64E* chained-fixup formats and imports go through
+# __auth_got, whose slots hold signed pointers. testprog both enumerates the
+# imports and calls through the hooked slots, so this covers parsing the
+# arm64e chains and writing correctly signed replacements.
+arm64e_tests:
+	@echo ------------ check arm64e ------------
+	$(MAKE) run_tests "EXTRA_CFLAGS=-arch arm64e"
+
 relro_pie_m32_tests:
 	@echo ------------ check 32-bit ------------
 	$(MAKE) run_tests "EXTRA_CFLAGS=-m32"
@@ -144,11 +153,15 @@ relro_pie_m32_tests:
 	@echo ------------ check 32-bit PIE ------------
 	$(MAKE) run_tests "EXTRA_CFLAGS=-m32" "CFLAGS_EXE=-fPIE -pie"
 
-relro_pie_tests_on_valgrind:
+relro_pie_tests_on_valgrind: relro_pie_tests_on_valgrind_64 relro_pie_tests_on_valgrind_m32
+
+relro_pie_tests_on_valgrind_64:
 	@echo ------------ check on valgrind ------------
 	$(MAKE) run_tests "EXTRA_CFLAGS=" KICK_CMD=valgrind
 	@echo ------------ check Full RELRO on valgrind  ------------
 	$(MAKE) run_tests "EXTRA_CFLAGS=-Wl,-z,relro,-z,now" KICK_CMD=valgrind
+
+relro_pie_tests_on_valgrind_m32:
 	@echo ------------ check 32-bit on valgrind ------------
 	$(MAKE) run_tests "EXTRA_CFLAGS=-m32" KICK_CMD=valgrind
 	@echo ------------ check 32-bit Full RELRO on valgrind ------------
